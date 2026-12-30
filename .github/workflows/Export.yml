@@ -1,7 +1,33 @@
-name: Build Fisch Remake (Windows & Android)
+name: Build Game (Windows & Android)
 
 on:
   workflow_dispatch:
+    inputs:
+      app_name:
+        description: 'Display name (e.g. Fisch Remake)'
+        required: true
+        default: 'Fisch Remake'
+        type: string
+      target_name:
+        description: 'Binary / library name (no spaces, e.g. FischRemake)'
+        required: true
+        default: 'FischRemake'
+        type: string
+      package_name:
+        description: 'Android package ID (e.g. com.fisch.remake)'
+        required: true
+        default: 'com.fisch.remake'
+        type: string
+      version_name:
+        description: 'Version name (e.g. 2.0.0)'
+        required: true
+        default: '2.0.0'
+        type: string
+      version_code:
+        description: 'Android version code (integer)'
+        required: true
+        default: '2'
+        type: string
 
 jobs:
   build-windows:
@@ -9,6 +35,16 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: Patch Windows Manifest from Inputs
+        shell: pwsh
+        run: |
+          if (Test-Path windows/app.manifest) {
+            (Get-Content windows/app.manifest) `
+              -replace 'name="[^"]*"', "name=`"${{ inputs.target_name }}`"" `
+              -replace 'version="[0-9.]*"', "version=`"${{ inputs.version_name }}.0`"" |
+              Set-Content windows/app.manifest
+          }
 
       - name: Install SDL2 & SDL2_mixer via vcpkg
         run: |
@@ -26,24 +62,49 @@ jobs:
         run: |
           cmake -B build -G "Visual Studio 17 2022" -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
-            -DFILAMENT_DIR="${{ github.workspace }}/external/filament"
+            -DFILAMENT_DIR="${{ github.workspace }}/external/filament" `
+            -DAPP_TARGET="${{ inputs.target_name }}" `
+            -DAPP_VERSION="${{ inputs.version_name }}"
 
       - name: Build Windows Release
         run: cmake --build build --config Release
 
+      - name: Package Portable Windows Export
+        shell: pwsh
+        run: |
+          $out = "dist/windows"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "build/Release/${{ inputs.target_name }}.exe" -Destination $out
+          if (Test-Path "build/Release/*.dll") {
+            Copy-Item "build/Release/*.dll" -Destination $out
+          }
+          if (Test-Path "windows/app.manifest") {
+            Copy-Item "windows/app.manifest" -Destination "$out/${{ inputs.target_name }}.exe.manifest"
+          }
+          Compress-Archive -Path "$out/*" -DestinationPath "${{ inputs.target_name }}-Windows-x64-v${{ inputs.version_name }}.zip"
+
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FischRemake-Windows-x64
-          path: |
-            build/Release/FischRemake.exe
-            build/Release/*.dll
+          name: ${{ inputs.target_name }}-Windows-x64-v${{ inputs.version_name }}
+          path: ${{ inputs.target_name }}-Windows-x64-v${{ inputs.version_name }}.zip
 
   build-android:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: Patch Android Metadata from Inputs
+        run: |
+          sed -i "s/namespace '.*'/namespace '${{ inputs.package_name }}'/" android/app/build.gradle
+          sed -i "s/applicationId \".*\"/applicationId \"${{ inputs.package_name }}\"/" android/app/build.gradle
+          sed -i "s/versionCode [0-9]*/versionCode ${{ inputs.version_code }}/" android/app/build.gradle
+          sed -i "s/versionName \".*\"/versionName \"${{ inputs.version_name }}\"/" android/app/build.gradle
+          sed -i "s/\"-DFILAMENT_DIR=/\"-DAPP_TARGET=${{ inputs.target_name }}\", \"-DFILAMENT_DIR=/" android/app/build.gradle
+
+          sed -i "s/android:label=\".*\"/android:label=\"${{ inputs.app_name }}\"/" android/app/src/main/AndroidManifest.xml
+          sed -i "s/android:value=\".*\"/android:value=\"${{ inputs.target_name }}\"/" android/app/src/main/AndroidManifest.xml
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -75,5 +136,5 @@ jobs:
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FischRemake-Android-arm64
+          name: ${{ inputs.target_name }}-Android-arm64-v${{ inputs.version_name }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
