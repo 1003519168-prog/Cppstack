@@ -3,15 +3,15 @@ plugins {
 }
 
 android {
-    namespace 'com.fisch.remake'
+    namespace 'com.example.game'
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.fisch.remake"
+        applicationId "com.example.game"
         minSdk 24
         targetSdk 34
         versionCode 1
-        versionName "0.1"
+        versionName "0.1.0"
         ndk {
             abiFilters 'arm64-v8a'
         }

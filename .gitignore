@@ -1,0 +1,14 @@
+build/
+dist/
+external/
+*.exe
+*.dll
+*.obj
+*.pdb
+*.zip
+*.apk
+*.aab
+.gradle/
+android/local.properties
+android/.gradle/
+android/app/build/

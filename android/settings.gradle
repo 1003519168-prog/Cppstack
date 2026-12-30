@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "FischRemake"
+rootProject.name = "GameApp"
 include ':app'
