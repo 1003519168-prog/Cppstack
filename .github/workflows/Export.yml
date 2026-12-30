@@ -1,0 +1,79 @@
+name: Build Fisch Remake (Windows & Android)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install SDL2 & SDL2_mixer via vcpkg
+        run: |
+          vcpkg install sdl2:x64-windows sdl2-mixer:x64-windows
+
+      - name: Download Filament Precompiled SDK (Windows)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path external/filament | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/google/filament/releases/download/v1.54.0/filament-v1.54.0-windows.tgz" -OutFile filament.tgz
+          tar -xzf filament.tgz -C external/filament --strip-components=1
+          Remove-Item filament.tgz
+
+      - name: Configure CMake (MSVC)
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DFILAMENT_DIR="${{ github.workspace }}/external/filament"
+
+      - name: Build Windows Release
+        run: cmake --build build --config Release
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FischRemake-Windows-x64
+          path: |
+            build/Release/FischRemake.exe
+            build/Release/*.dll
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK & CMake
+        run: |
+          sdkmanager "ndk;26.1.10909125" "cmake;3.22.1" "build-tools;34.0.0" "platforms;android-34"
+
+      - name: Download Filament Precompiled SDK (Android)
+        run: |
+          mkdir -p external/filament
+          curl -L https://github.com/google/filament/releases/download/v1.54.0/filament-v1.54.0-android.tgz -o filament.tgz
+          tar -xzf filament.tgz -C external/filament --strip-components=1
+          rm filament.tgz
+
+      - name: Generate Gradle Wrapper & Build APK
+        working-directory: android
+        run: |
+          gradle wrapper --gradle-version 8.7
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FischRemake-Android-arm64
+          path: android/app/build/outputs/apk/debug/app-debug.apk
